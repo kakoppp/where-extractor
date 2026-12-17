@@ -1,0 +1,51 @@
+# Tareas de base de datos:
+#   * Migraciones: al subir cambios en supabase/ a main, o a mano.
+#     Sólo aplica lo nuevo (registro en where_meta.migraciones); en una base
+#     vacía crea todo el esquema y carga el seed.
+#   * Verificación diaria de publicaciones retiradas (F10), 06:15 hora de Chile aprox.
+name: Mantenimiento
+
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/**", "scripts/migrar.sh"]
+  schedule:
+    - cron: "15 9 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: extractor-mantenimiento
+  cancel-in-progress: false
+
+jobs:
+  migraciones:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Aplicar migraciones pendientes
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "::error::Falta el secreto DATABASE_URL"; exit 1; fi
+          bash scripts/migrar.sh
+
+  verificar:
+    needs: [migraciones]
+    # corre aunque 'migraciones' se haya saltado (ejecución programada)
+    if: always() && github.event_name != 'push' && needs.migraciones.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Detectar publicaciones retiradas (404/410)
+        run: python -m extractor verificar --dias 30 --max 400

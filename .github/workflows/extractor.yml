@@ -1,0 +1,60 @@
+# Ciclo de extracción 24/7 en GitHub Actions.
+#
+# Se despierta cada 15 minutos; cada canal se extrae según su propia
+# frecuencia_minutos (30 por defecto), así que despertar más seguido no
+# sobrecarga a los medios. GitHub puede retrasar o saltarse ejecuciones
+# programadas en horas de alta carga: no se pierde nada, porque los feeds y
+# news sitemaps traen las últimas horas/días y el ciclo siguiente las recoge.
+#
+# Requiere el secreto DATABASE_URL (Settings > Secrets and variables > Actions)
+# con la URL del *pooler* de Supabase (GitHub no tiene IPv6).
+name: Extractor
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      forzar:
+        description: "Extraer todos los canales aunque no les toque"
+        type: boolean
+        default: false
+
+concurrency:
+  group: extractor-ciclo
+  cancel-in-progress: false
+
+jobs:
+  ciclo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Comprobar configuración
+        id: config
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::Falta el secreto DATABASE_URL. Ver README > Ejecución 24/7."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.ok == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.config.outputs.ok == 'true'
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar dependencias
+        if: steps.config.outputs.ok == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Ciclo (extracción + NLP + agrupación + corroboración)
+        if: steps.config.outputs.ok == 'true'
+        run: python -m extractor ciclo ${{ inputs.forzar && '--forzar' || '' }}

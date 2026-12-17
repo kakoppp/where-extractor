@@ -87,6 +87,9 @@ def es_correccion(art: ArticuloCrudo) -> bool:
 
 # ---------------------------------------------------------------------
 # Ciclo de extracción
+TOLERANCIA_PROGRAMACION = timedelta(minutes=3)
+
+
 # ---------------------------------------------------------------------
 class Extractor:
     def __init__(self, repo: Repositorio, http: ClienteHttp, enriquecer: bool = CONFIG.enriquecer_html):
@@ -97,7 +100,9 @@ class Extractor:
     def canal_pendiente(self, canal: Canal) -> bool:
         if canal.ultima_ejecucion is None:
             return True
-        proxima = canal.ultima_ejecucion + timedelta(minutes=canal.frecuencia_minutos)
+        # Tolerancia: un programador (cron, GitHub Actions) que despierta cada
+        # 15 min no debe saltarse un canal por llegar unos segundos antes.
+        proxima = canal.ultima_ejecucion + timedelta(minutes=canal.frecuencia_minutos) - TOLERANCIA_PROGRAMACION
         return datetime.now(timezone.utc) >= proxima
 
     def ejecutar(self, forzar: bool = False) -> list[tuple[Canal, Contadores, str]]:

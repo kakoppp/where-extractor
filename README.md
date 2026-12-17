@@ -111,6 +111,9 @@ npx supabase link --project-ref <ref>
 npx supabase db push --include-seed
 ```
 
+O, sin la CLI de Supabase, con el workflow *Mantenimiento* de GitHub (ver
+"Ejecución 24/7") o con `DATABASE_URL=... bash scripts/migrar.sh` donde haya `psql`.
+
 ⚠ Si el proyecto de Supabase ya tiene tablas creadas a partir del diagrama
 anterior (`fuentes`, `noticias`, `eventos`…), `db push` va a chocar con ellas.
 Revisar antes y decidir si se borran o se migran.
@@ -118,6 +121,45 @@ Revisar antes y decidir si se borran o se migran.
 La conexión del extractor usa la *connection string* de Postgres (rol con
 acceso directo). RLS queda activado sin políticas: la API pública de Supabase
 no expone nada hasta que se definan políticas.
+
+---
+
+## Ejecución 24/7 (GitHub Actions)
+
+El extractor corre en los servidores de GitHub, sin depender de un PC encendido:
+
+| Workflow | Cuándo | Qué hace |
+|---|---|---|
+| `Extractor` (`.github/workflows/extractor.yml`) | cada 15 min | `ciclo`: extrae los canales a los que les toca (cada 30 min), NLP, agrupación, corroboración |
+| `Mantenimiento` (`.github/workflows/mantenimiento.yml`) | al subir cambios en `supabase/`, o a mano | `scripts/migrar.sh`: aplica sólo las migraciones nuevas (registro en `where_meta.migraciones`); en una base vacía crea todo y carga el seed |
+| `Mantenimiento` | diario, ~06:15 Chile | `verificar`: detecta publicaciones retiradas |
+
+**Activarlo (una sola vez):**
+
+1. En Supabase: botón **Connect** → *Session pooler* → copiar la URI y poner la
+   contraseña. Debe ser el **pooler** (`…pooler.supabase.com`): la conexión
+   directa `db.<ref>.supabase.co` sólo funciona por IPv6 y GitHub no lo tiene.
+2. En GitHub: *Settings → Secrets and variables → Actions → New repository
+   secret*, nombre `DATABASE_URL`, valor = esa URI.
+3. *Actions → Mantenimiento → Run workflow*: crea las tablas en Supabase.
+4. *Actions → Extractor → Run workflow* (marcar "forzar"): primera extracción.
+   Desde ahí sigue sola.
+
+**A tener en cuenta:**
+
+- GitHub puede retrasar o saltarse ejecuciones programadas cuando tiene mucha
+  carga. No se pierden noticias: los feeds y news sitemaps traen las últimas
+  horas o días y el ciclo siguiente las recoge.
+- En repositorios públicos GitHub **pausa los workflows programados tras 60
+  días sin commits**; avisa por correo y se reactivan con un clic en *Actions*.
+- Si un medio bloquea las IP de GitHub, sus canales aparecen como fallidos en
+  `extracciones` y `python -m extractor fuentes`.
+- Supabase gratuito pausa proyectos tras 7 días sin actividad; las
+  ejecuciones cada 15 min lo mantienen activo. El límite gratuito es 500 MB:
+  revisar el tamaño en el panel de Supabase cada cierto tiempo.
+- No hace falta un servicio externo tipo cron-job.org: el horario lo da el
+  propio GitHub (`schedule`). cron-job.org sólo serviría para despertar el
+  workflow con más puntualidad, llamando a la API de GitHub con un token.
 
 ---
 
