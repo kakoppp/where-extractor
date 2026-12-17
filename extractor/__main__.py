@@ -27,6 +27,11 @@ log = logging.getLogger("extractor")
 
 
 def _configurar_logs() -> None:
+    # En Windows, con la salida redirigida, la consola usa cp1252 y caracteres
+    # como "→" o tildes rompen el log: forzar UTF-8.
+    for flujo in (sys.stdout, sys.stderr):
+        if hasattr(flujo, "reconfigure"):
+            flujo.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
