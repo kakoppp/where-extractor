@@ -1,0 +1,24 @@
+# Postgres local para desarrollo. Aplica las migraciones y el seed de
+# supabase/ al crear el volumen por primera vez.
+# Para empezar de cero: docker compose down -v && docker compose up -d
+services:
+  db:
+    image: postgres:16
+    container_name: where_db
+    environment:
+      POSTGRES_USER: where
+      POSTGRES_PASSWORD: where
+      POSTGRES_DB: where
+    ports:
+      - "54329:5432"
+    volumes:
+      - where_datos:/var/lib/postgresql/data
+      - ./supabase:/supabase:ro
+      - ./scripts/initdb.sh:/docker-entrypoint-initdb.d/initdb.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U where -d where"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  where_datos:
